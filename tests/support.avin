@@ -1,0 +1,33 @@
+module tests
+
+// What the tests share: a handler that counts the requests reaching it, requests of the shapes a
+// browser sends, and a line showing a response's status and its CORS headers.
+import avin.net.http.{Handler, Response, ServerRequest}
+import avin.threads.Atomic
+
+// How many requests reached a handler.
+class Counter(): Sendable
+  val seen = Atomic(0)
+
+// A handler answering 200 `ok`, counting each request on `counter`.
+counting(counter: Counter) -> Handler = _ ->
+  counter.seen.add(1)
+  Response.text(200, "ok")
+
+// The status of `r` followed by its `Access-Control-*` and `Vary` headers, in order.
+show(r: Response) -> string
+  val cors = r.headers.filter(h -> h.0.startsWith("Access-Control-") || h.0 == "Vary")
+  s"${r.status} ${cors.map(h -> s"${h.0}=${h.1}").mkString("; ")}"
+
+// A `GET` for `target`, from `origin` where one is given.
+getFrom(origin: Option[string], target: string = "/") -> ServerRequest = origin match
+  Some(o) -> ServerRequest("GET", target, Vector(("Origin", o)))
+  None -> ServerRequest("GET", target)
+
+// A preflight for `target` from `origin`, asking for `method` and, where given, the headers `asked`.
+preflight(origin: string, method: string, asked: Option[string] = None, target: string = "/") -> ServerRequest
+  val base = Vector(("Origin", origin), ("Access-Control-Request-Method", method))
+  val hs = asked match
+    Some(a) -> base :+ ("Access-Control-Request-Headers", a)
+    None -> base
+  ServerRequest("OPTIONS", target, hs)

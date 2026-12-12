@@ -1,0 +1,93 @@
+module tests
+
+// The README's examples: the `/api` scope covered by a policy and served, its preflight answered
+// without reaching the handler, the `PUT` marked and `/health` not; the same router built; the
+// policy's traps and `allows`; and a router mounted at `/` covered from the root.
+import avin.net.http
+import avin.net.http.{Request, Response, ServerRequest}
+import avin.time.seconds
+import dev.turbineserver.cors.{cors, Cors}
+import dev.turbineserver.turbine.{get, mount, put, router, RouteTable, scope, use}
+
+readmeItems(r: ServerRequest) -> Response = Response.text(200, "the items")
+
+readmeSaveItem(r: ServerRequest) -> Response = Response.text(200, s"saved ${r.param("id")}")
+
+val readmePolicy = Cors(origins = ["https://app.example"], methods = ["GET", "PUT"], maxAge = Some(seconds(600)))
+
+val readmeApp = router
+  get("/health", _ -> Response.text(200, "ok"))
+  scope("/api")
+    use(cors(Cors(origins = ["https://app.example"], methods = ["GET", "PUT"], maxAge = Some(seconds(600)))))
+    get("/items", readmeItems)
+    put("/items/:id", readmeSaveItem)
+
+val readmeBuiltApp = router()
+  .get("/health", _ -> Response.text(200, "ok"))
+  .mount("/api", router().use(cors(readmePolicy)).get("/items", readmeItems).put("/items/:id", readmeSaveItem))
+
+val readmeOrigin = [("Origin", "https://app.example")]
+
+// The README's claims about the example, against `table`.
+readmeAnswers(table: RouteTable)
+  val asked = table.handle(
+    ServerRequest("OPTIONS", "/api/items/7", readmeOrigin :+ ("Access-Control-Request-Method", "PUT"))
+  )
+  assertEq(
+    show(asked),
+    "204 Vary=Origin; Access-Control-Allow-Origin=https://app.example; Access-Control-Allow-Methods=GET, PUT; Access-Control-Max-Age=600"
+  )
+  val saved = table.handle(ServerRequest("PUT", "/api/items/7", readmeOrigin))
+  assertEq(s"${saved.text} ${saved.header("Access-Control-Allow-Origin")}", "saved 7 Some(https://app.example)")
+  val listed = table.handle(ServerRequest("GET", "/api/items", readmeOrigin))
+  assertEq(s"${listed.text} ${listed.header("Access-Control-Allow-Origin")}", "the items Some(https://app.example)")
+  assertEq(show(table.handle(ServerRequest("GET", "/health", readmeOrigin))), "200 ")
+  val typo = table.handle(ServerRequest("GET", "/api/itemz", readmeOrigin))
+  assertEq(s"${typo.status} ${typo.header("Access-Control-Allow-Origin")}", "404 Some(https://app.example)")
+  val wrong = table.handle(ServerRequest("DELETE", "/api/items/7", readmeOrigin))
+  assertEq(s"${wrong.status} ${wrong.header("Access-Control-Allow-Origin")}", "405 Some(https://app.example)")
+
+@test("the README's example served: the preflight answered by the middleware, the `PUT` marked")
+readmeServe()
+  val table = readmeApp.compile().ok.get
+  val server = http.serve("127.0.0.1", 0, table.handle).ok.get
+  defer server.shutdown()
+  val base = s"http://127.0.0.1:${server.port()}"
+  val asked = http.send(
+    Request("OPTIONS", base + "/api/items/7", readmeOrigin :+ ("Access-Control-Request-Method", "PUT"))
+  ).ok.get
+  assertEq(s"${asked.status} ${asked.header("Access-Control-Allow-Methods")}", "204 Some(GET, PUT)")
+  val saved = http.send(Request("PUT", base + "/api/items/7", readmeOrigin)).ok.get
+  assertEq(s"${saved.text} ${saved.header("Access-Control-Allow-Origin")}", "saved 7 Some(https://app.example)")
+  assertEq(http.get(base + "/health", readmeOrigin).ok.get.header("Access-Control-Allow-Origin"), None)
+
+@test("the README's claims hold of its block form and of its builder form")
+readmeForms()
+  readmeAnswers(readmeApp.compile().ok.get)
+  readmeAnswers(readmeBuiltApp.compile().ok.get)
+
+@test("the README's policy rules: `allows`, a request from an origin not allowed handled unmarked")
+readmePolicyRules()
+  assert(readmePolicy.allows("https://app.example"))
+  assert(!readmePolicy.allows("https://other.example"))
+  assert(Cors(origins = [], allowOrigin = o -> o.endsWith(".app.example")).allows("https://eu.app.example"))
+  val table = readmeApp.compile().ok.get
+  val other = table.handle(ServerRequest("GET", "/api/items", [("Origin", "https://other.example")]))
+  assertEq(s"${other.text} ${show(other)}", "the items 200 Vary=Origin")
+
+@test(should_trap: "a CORS policy of origin `*` with credentials: name the origins, or give allowOrigin")
+readmeWildcardCredentials()
+  _ = Cors(credentials = true)
+
+@test("the README's scoping rule: under a router mounted at `/`, a `404` is covered from the root")
+readmeMountedAtRoot()
+  val api = router().use(cors(readmePolicy)).get("/items", readmeItems)
+  val partly = router().get("/health", _ -> Response.text(200, "ok")).mount("/", api)
+  val missed = partly.compile().ok.get.handle(ServerRequest("GET", "/itemz", readmeOrigin))
+  assertEq(s"${missed.status} ${missed.header("Access-Control-Allow-Origin")}", "404 None")
+  val whole = router().use(cors(readmePolicy)).get("/health", _ -> Response.text(200, "ok")).mount(
+    "/",
+    router().get("/items", readmeItems)
+  )
+  val covered = whole.compile().ok.get.handle(ServerRequest("GET", "/itemz", readmeOrigin))
+  assertEq(s"${covered.status} ${covered.header("Access-Control-Allow-Origin")}", "404 Some(https://app.example)")

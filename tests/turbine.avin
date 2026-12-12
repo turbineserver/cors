@@ -1,0 +1,154 @@
+module tests
+
+// The middleware in compiled turbine route tables: a preflight for a path with no `OPTIONS` route
+// answered by the middleware, one from an origin or for a method not allowed granted nothing, the
+// table's own `404` and `405` inside the covered subtree carrying the CORS headers, routes and
+// unmatched paths outside the subtree carrying none; the block form and the builder form answering
+// alike; a router mounted at `/` and the `404` its parent answers; and a request through a server.
+import avin.net.http
+import avin.net.http.{Handler, Request, Response}
+import dev.turbineserver.cors.{cors, Cors}
+import dev.turbineserver.turbine.{get, mount, put, router, Router, RouteTable, scope, use}
+
+// A handler answering 200 with `name`, counting each request on `counter`.
+named(name: string, counter: Counter) -> Handler = _ ->
+  counter.seen.add(1)
+  Response.text(200, name)
+
+// The policy the tables share.
+val apiPolicy = Cors(origins = ["https://a.example"], methods = ["GET", "PUT"], headers = ["Content-Type"])
+
+// An app whose `/api` subtree is covered by `apiPolicy`, declared by blocks.
+blockApp(counter: Counter) -> Router = router
+  get("/health", named("health", counter))
+  scope("/api")
+    use(cors(apiPolicy))
+    get("/items", named("items", counter))
+    put("/items/:id", named("put item", counter))
+
+// The same app, built.
+builtApp(counter: Counter) -> Router = router()
+  .get("/health", named("health", counter))
+  .mount(
+    "/api",
+    router().use(cors(apiPolicy)).get("/items", named("items", counter)).put("/items/:id", named("put item", counter))
+  )
+
+// The table `r` compiles to, trapping where it does not compile.
+compiled(r: Router) -> RouteTable = r.compile() match
+  Ok(table) -> table
+  Err(problems) -> fail(s"the router does not compile: ${problems.mkString("; ")}")
+
+val a = "https://a.example"
+
+// What the app's table answers inside `/api`, for an app declared either way.
+coveredAnswers(app: (Counter) -> Router)
+  val counter = Counter()
+  val table = compiled(app(counter))
+  assertEq(
+    show(table.handle(preflight(a, "PUT", Some("content-type"), target = "/api/items/7"))),
+    "204 Vary=Origin; Access-Control-Allow-Origin=https://a.example; Access-Control-Allow-Methods=GET, PUT; Access-Control-Allow-Headers=Content-Type"
+  )
+  assertEq(
+    show(
+      table.handle(preflight(a, "GET", target = "/api/items"))
+    ).startsWith("204 Vary=Origin; Access-Control-Allow-Origin="),
+    true
+  )
+  assertEq(show(table.handle(preflight("https://evil.example", "PUT", target = "/api/items/7"))), "204 Vary=Origin")
+  assertEq(show(table.handle(preflight(a, "DELETE", target = "/api/items/7"))), "204 Vary=Origin")
+  assertEq(show(table.handle(preflight(a, "PUT", Some("X-Other"), target = "/api/items/7"))), "204 Vary=Origin")
+  assertEq(counter.seen.load(), 0)
+  val listed = table.handle(getFrom(Some(a), "/api/items"))
+  assertEq(s"${listed.text} ${show(listed)}", "items 200 Vary=Origin; Access-Control-Allow-Origin=https://a.example")
+  assertEq(counter.seen.load(), 1)
+  val wrongMethod = table.handle(getFrom(Some(a), "/api/items/7"))
+  assertEq(show(wrongMethod), "405 Vary=Origin; Access-Control-Allow-Origin=https://a.example")
+  assertEq(wrongMethod.header("Allow").isDefined, true)
+  assertEq(
+    show(table.handle(getFrom(Some(a), "/api/nothing"))),
+    "404 Vary=Origin; Access-Control-Allow-Origin=https://a.example"
+  )
+  assertEq(show(table.handle(getFrom(Some("https://evil.example"), "/api/nothing"))), "404 Vary=Origin")
+  assertEq(counter.seen.load(), 1)
+
+// What the app's table answers outside `/api`, for an app declared either way.
+outsideAnswers(app: (Counter) -> Router)
+  val counter = Counter()
+  val table = compiled(app(counter))
+  val health = table.handle(getFrom(Some(a), "/health"))
+  assertEq(s"${health.text} ${show(health)}", "health 200 ")
+  assertEq(show(table.handle(getFrom(Some(a), "/nothing"))), "404 ")
+  assertEq(show(table.handle(preflight(a, "GET", target = "/health"))), "405 ")
+  assertEq(show(table.handle(preflight(a, "GET", target = "/nothing"))), "404 ")
+
+@test("a preflight for a path with no `OPTIONS` route is answered by the middleware, in the block form")
+blockCovered()
+  coveredAnswers(blockApp)
+
+@test("a preflight for a path with no `OPTIONS` route is answered by the middleware, in the builder form")
+builtCovered()
+  coveredAnswers(builtApp)
+
+@test("routes and unmatched paths outside the covered subtree carry no CORS header, in the block form")
+blockOutside()
+  outsideAnswers(blockApp)
+
+@test("routes and unmatched paths outside the covered subtree carry no CORS header, in the builder form")
+builtOutside()
+  outsideAnswers(builtApp)
+
+@test("the block form and the builder form list the same routes, each covered by one middleware under `/api`")
+sameEndpoints()
+  val block = compiled(blockApp(Counter()))
+  val built = compiled(builtApp(Counter()))
+  val listing = (t: RouteTable) -> t.endpoints.map(e -> s"${e.method} ${e.pattern} ${e.middleware.size}")
+  assertEq(listing(block), ["GET /health 0", "GET /api/items 1", "PUT /api/items/:id 1"])
+  assertEq(listing(built), listing(block))
+
+@test("a router mounted at `/` covers its routes and their `405`, but a `404` runs only the parent's middleware")
+mountedAtRoot()
+  val counter = Counter()
+  val inner = router
+    use(cors(apiPolicy))
+    put("/items/:id", named("put item", counter))
+  val uncovered = router
+    get("/health", named("health", counter))
+    mount("/", inner)
+  val table = compiled(uncovered)
+  assertEq(
+    show(
+      table.handle(preflight(a, "PUT", target = "/items/7"))
+    ).startsWith("204 Vary=Origin; Access-Control-Allow-Origin="),
+    true
+  )
+  assertEq(
+    show(table.handle(getFrom(Some(a), "/items/7"))),
+    "405 Vary=Origin; Access-Control-Allow-Origin=https://a.example"
+  )
+  assertEq(show(table.handle(getFrom(Some(a), "/nothing"))), "404 ")
+  val covering = router
+    use(cors(apiPolicy))
+    get("/health", named("health", counter))
+    mount("/", inner)
+  assertEq(
+    show(compiled(covering).handle(getFrom(Some(a), "/nothing"))),
+    "404 Vary=Origin; Access-Control-Allow-Origin=https://a.example"
+  )
+
+@test("through a server: a preflight answered by the middleware and a `404` in the subtree carrying the headers")
+throughServer()
+  val table = compiled(blockApp(Counter()))
+  val server = http.serve("127.0.0.1", 0, table.handle).ok.get
+  defer server.shutdown()
+  val base = s"http://127.0.0.1:${server.port()}"
+  val asking = [("Origin", a), ("Access-Control-Request-Method", "PUT")]
+  val answered = http.send(Request("OPTIONS", base + "/api/items/7", asking)).ok.get
+  assertEq(
+    s"${answered.status} ${answered.header("Access-Control-Allow-Origin")} ${answered.header("Access-Control-Allow-Methods")}",
+    "204 Some(https://a.example) Some(GET, PUT)"
+  )
+  val missing = http.get(base + "/api/nothing", [("Origin", a)]).ok.get
+  assertEq(s"${missing.status} ${missing.header("Access-Control-Allow-Origin")}", "404 Some(https://a.example)")
+  val outside = http.get(base + "/nothing", [("Origin", a)]).ok.get
+  assertEq(s"${outside.status} ${outside.header("Access-Control-Allow-Origin")}", "404 None")
