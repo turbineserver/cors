@@ -1,4 +1,4 @@
-package { name = "cors", version = "0.0.1", description = "Cross-origin resource sharing for turbine: a middleware that answers a browser's preflight itself and marks the responses of a router's subtree for the origins a policy allows" }
+package { name = "cors", version = "0.0.2", description = "Cross-origin resource sharing for turbine: a middleware that answers a browser's preflight itself and marks the responses of a router's subtree for the origins a policy allows" }
 
 dependencies {
   turbine { git = "github.com/turbineserver/turbine", version = "0.0.5" }
