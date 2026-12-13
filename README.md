@@ -76,6 +76,15 @@ allowed, whose answer carries no CORS header. A preflight is an `OPTIONS` with a
 allowed, or asking for a method or header the policy does not name, is given no
 `Access-Control-Allow-*` header, which is how a browser is told to refuse.
 
+## When a handler traps
+
+A handler that traps is answered `500` by the server. The middleware registers a failure observer
+(`ServerRequest.onFailed`) on every request it covers, so that `500` carries the same headers a normal
+response would have had for that request: `Access-Control-Allow-Origin`, `Access-Control-Allow-Credentials`
+and `Access-Control-Expose-Headers` for an allowed origin, only `Vary` for one not allowed. A browser
+page then reads the `500` and not a CORS error. The status, reason and body the server chose are left
+as they were.
+
 ## Where it applies
 
 The middleware covers every request under the prefix where its router is mounted, the route table's
