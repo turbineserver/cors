@@ -4,7 +4,9 @@ module dev.turbineserver.cors
 // origin read a server's responses. A request carrying an `Origin` the policy allows is answered with
 // `Access-Control-Allow-Origin`; a preflight, the `OPTIONS` request a browser sends first to ask
 // whether the real one may be made, is answered `204` by the middleware itself and never reaches the
-// handler, so a path needs no `OPTIONS` route of its own.
+// handler, so a path needs no `OPTIONS` route of its own. A handler that traps is answered `500` by
+// the server, and the middleware's failure observer gives that response the headers a normal one
+// would have had, so a browser reports the `500` and not a CORS error.
 
 import avin.net.http.{Handler, Response, ServerRequest}
 import avin.time.Duration
@@ -53,7 +55,9 @@ cors(policy: Cors) -> Middleware = next -> request -> answer(policy, next, reque
 
 // `request` answered under `policy` around `next`.
 private answer(policy: Cors, next: Handler, request: ServerRequest) -> Response = request.header("Origin") match
-  None -> varied(policy, next(request))
+  None ->
+    request.onFailed((failure, response) -> varied(policy, response))
+    varied(policy, next(request))
   Some(origin) ->
     if isPreflight(request) then preflight(policy, request, origin) else actual(policy, next, request, origin)
 
@@ -71,7 +75,12 @@ private varied(policy: Cors, response: Response) -> Response =
 private allowed(policy: Cors, origin: string) -> string = if wildcard(policy) then "*" else origin
 
 private actual(policy: Cors, next: Handler, request: ServerRequest, origin: string) -> Response
-  val response = next(request)
+  request.onFailed((failure, response) -> marked(policy, origin, response))
+  marked(policy, origin, next(request))
+
+// `response` to a request from `origin`, with the headers `policy` gives it: those of an allowed
+// origin, or only the `Vary` where the origin is not allowed.
+private marked(policy: Cors, origin: string, response: Response) -> Response
   if !policy.allows(origin) then return varied(policy, response)
   var r = varied(policy, response).withHeader("Access-Control-Allow-Origin", allowed(policy, origin))
   if policy.credentials then r = r.withHeader("Access-Control-Allow-Credentials", "true")

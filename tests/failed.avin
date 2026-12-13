@@ -1,0 +1,105 @@
+module tests
+
+// A handler that traps, served: the `500` the server sends carries the headers the middleware gives
+// a normal response, for an allowed origin only, with the credentials and exposed-headers settings,
+// under a mounted router, and with the status and body the server decided left as they were.
+import avin.net.http
+import avin.net.http.{Response, ServerRequest}
+import dev.turbineserver.cors.{cors, Cors}
+import dev.turbineserver.turbine.{get, mount, router, Router, scope, use}
+
+val allowedOrigin = "https://a.example"
+
+// A handler that traps.
+boom(request: ServerRequest) -> Response = fail("the handler trapped")
+
+// A router with a trapping route under `/api` covered by `policy`, one under `/open` that is not
+// covered, and one in a router mounted under `/api/v1`.
+trapApp(policy: Cors) -> Router = router()
+  .get("/open/boom", boom)
+  .mount(
+    "/api",
+    router().use(cors(policy)).get("/boom", boom).get(
+      "/fine",
+      _ -> Response.text(200, "fine")
+    ).mount("/v1", router().get("/boom", boom))
+  )
+
+// The response of a served `GET` for `target` from `origin` where one is given, the table of `policy`.
+served(policy: Cors, target: string, origin: Option[string]) -> Response
+  val table = trapApp(policy).compile().ok.get
+  val server = http.serve("127.0.0.1", 0, table.handle).ok.get
+  defer server.shutdown()
+  val headers = origin match
+    Some(o) -> [("Origin", o)]
+    None -> Vector.empty[(string, string)]()
+  http.get(s"http://127.0.0.1:${server.port()}$target", headers).ok.get
+
+@test("a trapped handler's 500 carries the headers for an allowed origin")
+allowedOriginTrapped()
+  val r = served(Cors(origins = [allowedOrigin]), "/api/boom", Some(allowedOrigin))
+  assertEq(r.status, 500)
+  assertEq(r.header("Access-Control-Allow-Origin"), Some(allowedOrigin))
+  assertEq(r.header("Vary"), Some("Origin"))
+
+@test("a trapped handler's 500 carries `*` where the policy is `*`")
+wildcardTrapped()
+  val r = served(Cors(), "/api/boom", Some(allowedOrigin))
+  assertEq(r.status, 500)
+  assertEq(r.header("Access-Control-Allow-Origin"), Some("*"))
+  assertEq(r.header("Vary"), None)
+
+@test("a trapped handler's 500 for an origin not allowed carries no CORS header")
+disallowedOriginTrapped()
+  val r = served(Cors(origins = [allowedOrigin]), "/api/boom", Some("https://evil.example"))
+  assertEq(r.status, 500)
+  assertEq(r.header("Access-Control-Allow-Origin"), None)
+  assertEq(r.header("Access-Control-Allow-Credentials"), None)
+  assertEq(r.header("Vary"), Some("Origin"))
+
+@test("a trapped handler's 500 for a request with no origin carries no CORS header")
+noOriginTrapped()
+  val r = served(Cors(origins = [allowedOrigin]), "/api/boom", None)
+  assertEq(r.status, 500)
+  assertEq(r.header("Access-Control-Allow-Origin"), None)
+
+@test("credentials and exposed headers carry over to a trapped handler's 500")
+credentialsAndExposedTrapped()
+  val policy = Cors(origins = [allowedOrigin], credentials = true, exposed = ["X-Total", "X-Page"])
+  val r = served(policy, "/api/boom", Some(allowedOrigin))
+  assertEq(r.status, 500)
+  assertEq(r.header("Access-Control-Allow-Origin"), Some(allowedOrigin))
+  assertEq(r.header("Access-Control-Allow-Credentials"), Some("true"))
+  assertEq(r.header("Access-Control-Expose-Headers"), Some("X-Total, X-Page"))
+
+@test("an origin allowed by `allowOrigin` gets the headers on a trapped handler's 500")
+allowOriginTrapped()
+  val r = served(Cors(origins = [], allowOrigin = o -> o.endsWith(".example")), "/api/boom", Some(allowedOrigin))
+  assertEq(r.status, 500)
+  assertEq(r.header("Access-Control-Allow-Origin"), Some(allowedOrigin))
+
+@test("a trap in a router mounted under the covered one carries the headers")
+mountedTrapped()
+  val r = served(Cors(origins = [allowedOrigin]), "/api/v1/boom", Some(allowedOrigin))
+  assertEq(r.status, 500)
+  assertEq(r.header("Access-Control-Allow-Origin"), Some(allowedOrigin))
+
+@test("a trap outside the covered subtree carries no CORS header")
+outsideTrapped()
+  val r = served(Cors(origins = [allowedOrigin]), "/open/boom", Some(allowedOrigin))
+  assertEq(r.status, 500)
+  assertEq(r.header("Access-Control-Allow-Origin"), None)
+
+@test("the 500's status, reason and body are the server's own, with only the CORS headers added")
+bodyUnchanged()
+  val covered = served(Cors(origins = [allowedOrigin]), "/api/boom", Some(allowedOrigin))
+  val plain = served(Cors(origins = [allowedOrigin]), "/open/boom", Some(allowedOrigin))
+  assertEq(covered.status, plain.status)
+  assertEq(covered.text, plain.text)
+
+@test("a request that does not trap is marked once")
+untrappedMarkedOnce()
+  val r = served(Cors(origins = [allowedOrigin]), "/api/fine", Some(allowedOrigin))
+  assertEq(r.status, 200)
+  assertEq(r.header("Access-Control-Allow-Origin"), Some(allowedOrigin))
+  assertEq(r.headers.filter(h -> h.0.equalsIgnoreCase("Access-Control-Allow-Origin")).size, 1)
