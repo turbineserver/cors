@@ -37,9 +37,9 @@ class Cors(
     val headers: Vector[string] = Vector.empty[string](),
     val exposed: Vector[string] = Vector.empty[string](),
     val credentials: bool = false,
-    val maxAge: Option[Duration] = None
+    val maxAge: Option[Duration] = None,
 ): Sendable
-  if credentials && origins.contains("*")
+  if credentials and origins.contains("*")
     fail("a CORS policy of origin `*` with credentials: name the origins, or give allowOrigin")
   maxAge match
     Some(d) -> if d.micros < 0 then fail(s"a CORS max age of $d: it is at least zero")
@@ -47,25 +47,34 @@ class Cors(
 
   // Whether `origin` is allowed.
   allows(origin: string) -> bool =
-    origins.contains("*") || origins.contains(origin) || allowOrigin(origin)
+    origins.contains("*") or origins.contains(origin) or allowOrigin(origin)
 
 // The middleware applying `policy` to every request it covers: in a router, every request under the
 // prefix the router is mounted at, those the route table answers `404` or `405` included.
 cors(policy: Cors) -> Middleware = next -> request -> answer(policy, next, request)
 
 // `request` answered under `policy` around `next`.
-private answer(policy: Cors, next: Handler, request: ServerRequest) -> Response = request.header("Origin") match
+private answer(
+    policy: Cors,
+    next: Handler,
+    request: ServerRequest,
+) -> Response = request.header("Origin") match
   None ->
     request.onFailed((failure, response) -> varied(policy, response))
     varied(policy, next(request))
   Some(origin) ->
-    if isPreflight(request) then preflight(policy, request, origin) else actual(policy, next, request, origin)
+    if isPreflight(request) then preflight(policy, request, origin) else actual(
+      policy,
+      next,
+      request,
+      origin,
+    )
 
 // Whether `policy` is `*`, an answer the same whatever the origin.
-private wildcard(policy: Cors) -> bool = !policy.credentials && policy.origins.contains("*")
+private wildcard(policy: Cors) -> bool = not policy.credentials and policy.origins.contains("*")
 
 private isPreflight(request: ServerRequest) -> bool =
-  request.method == "OPTIONS" && request.header("Access-Control-Request-Method").isDefined
+  request.method == "OPTIONS" and request.header("Access-Control-Request-Method").isDefined
 
 // `response`, saying its answer depends on the origin where the policy is not `*`.
 private varied(policy: Cors, response: Response) -> Response =
@@ -81,25 +90,34 @@ private actual(policy: Cors, next: Handler, request: ServerRequest, origin: stri
 // `response` to a request from `origin`, with the headers `policy` gives it: those of an allowed
 // origin, or only the `Vary` where the origin is not allowed.
 private marked(policy: Cors, origin: string, response: Response) -> Response
-  if !policy.allows(origin) then return varied(policy, response)
-  var r = varied(policy, response).withHeader("Access-Control-Allow-Origin", allowed(policy, origin))
+  if not policy.allows(origin) then return varied(policy, response)
+  var r = varied(policy, response).withHeader(
+    "Access-Control-Allow-Origin",
+    allowed(policy, origin),
+  )
   if policy.credentials then r = r.withHeader("Access-Control-Allow-Credentials", "true")
-  if !policy.exposed.isEmpty then r = r.withHeader("Access-Control-Expose-Headers", policy.exposed.mkString(", "))
+  if not policy.exposed.isEmpty then r = r.withHeader(
+    "Access-Control-Expose-Headers",
+    policy.exposed.mkString(", "),
+  )
   r
 
 private preflight(policy: Cors, request: ServerRequest, origin: string) -> Response
   val base = varied(policy, Response.empty(204))
-  if !policy.allows(origin) then return base
+  if not policy.allows(origin) then return base
   val method = request.header("Access-Control-Request-Method").getOrElse("")
   val asked = requestedHeaders(request)
   val named = policy.headers
-  val headersOk = named.isEmpty || asked.forall(a -> named.exists(h -> h.equalsIgnoreCase(a)))
-  if !policy.methods.contains(method) || !headersOk then return base
+  val headersOk = named.isEmpty or asked.forall(a -> named.exists(h -> h.equalsIgnoreCase(a)))
+  if not policy.methods.contains(method) or not headersOk then return base
   var r = base.withHeader("Access-Control-Allow-Origin", allowed(policy, origin))
   if policy.credentials then r = r.withHeader("Access-Control-Allow-Credentials", "true")
   r = r.withHeader("Access-Control-Allow-Methods", policy.methods.mkString(", "))
   val allowedHeaders = if named.isEmpty then asked else named
-  if !allowedHeaders.isEmpty then r = r.withHeader("Access-Control-Allow-Headers", allowedHeaders.mkString(", "))
+  if not allowedHeaders.isEmpty then r = r.withHeader(
+    "Access-Control-Allow-Headers",
+    allowedHeaders.mkString(", "),
+  )
   policy.maxAge match
     Some(d) -> r = r.withHeader("Access-Control-Max-Age", (d.micros / 1000000).toString())
     None -> ()
@@ -107,7 +125,9 @@ private preflight(policy: Cors, request: ServerRequest, origin: string) -> Respo
 
 // The header names an `Access-Control-Request-Headers` asks for, trimmed, none of them empty.
 private requestedHeaders(request: ServerRequest) -> Vector[string] =
-  request.header("Access-Control-Request-Headers").getOrElse("").split(",").map(h -> h.trim).filter(h -> !h.isEmpty)
+  request.header(
+    "Access-Control-Request-Headers"
+  ).getOrElse("").split(",").map(h -> h.trim).filter(h -> not h.isEmpty)
 
 // `response` with the header `name` in its `Vary`: added to the value the handler set, or made the
 // value where it set none. A `Vary` already naming it, or `*`, is left as it is.
@@ -115,8 +135,8 @@ private withVary(response: Response, name: string) -> Response
   val existing = response.headers.filter(h -> h.0.equalsIgnoreCase("Vary"))
   if existing.isEmpty then return response.withHeader("Vary", name)
   val names = existing.flatMap(h -> h.1.split(",").map(n -> n.trim))
-  if names.exists(n -> n == "*" || n.equalsIgnoreCase(name)) then return response
-  val others = response.headers.filter(h -> !h.0.equalsIgnoreCase("Vary"))
+  if names.exists(n -> n == "*" or n.equalsIgnoreCase(name)) then return response
+  val others = response.headers.filter(h -> not h.0.equalsIgnoreCase("Vary"))
   val merged = existing.map(h -> h.1).mkString(", ") + s", $name"
   Response(
     response.status,
@@ -124,5 +144,5 @@ private withVary(response: Response, name: string) -> Response
     others :+ ("Vary", merged),
     response.body,
     response.streamed,
-    response.upgraded
+    response.upgraded,
   )

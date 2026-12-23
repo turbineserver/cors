@@ -21,8 +21,8 @@ trapApp(policy: Cors) -> Router = router()
     "/api",
     router().use(cors(policy)).get("/boom", boom).get(
       "/fine",
-      _ -> Response.text(200, "fine")
-    ).mount("/v1", router().get("/boom", boom))
+      _ -> Response.text(200, "fine"),
+    ).mount("/v1", router().get("/boom", boom)),
   )
 
 // The response of a served `GET` for `target` from `origin` where one is given, the table of `policy`.
@@ -74,7 +74,11 @@ credentialsAndExposedTrapped()
 
 @test("an origin allowed by `allowOrigin` gets the headers on a trapped handler's 500")
 allowOriginTrapped()
-  val r = served(Cors(origins = [], allowOrigin = o -> o.endsWith(".example")), "/api/boom", Some(allowedOrigin))
+  val r = served(
+    Cors(origins = [], allowOrigin = o -> o.endsWith(".example")),
+    "/api/boom",
+    Some(allowedOrigin),
+  )
   assertEq(r.status, 500)
   assertEq(r.header("Access-Control-Allow-Origin"), Some(allowedOrigin))
 

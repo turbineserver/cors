@@ -16,7 +16,7 @@ counting(counter: Counter) -> Handler = _ ->
 
 // The status of `r` followed by its `Access-Control-*` and `Vary` headers, in order.
 show(r: Response) -> string
-  val cors = r.headers.filter(h -> h.0.startsWith("Access-Control-") || h.0 == "Vary")
+  val cors = r.headers.filter(h -> h.0.startsWith("Access-Control-") or h.0 == "Vary")
   s"${r.status} ${cors.map(h -> s"${h.0}=${h.1}").mkString("; ")}"
 
 // A `GET` for `target`, from `origin` where one is given.
@@ -25,7 +25,12 @@ getFrom(origin: Option[string], target: string = "/") -> ServerRequest = origin 
   None -> ServerRequest("GET", target)
 
 // A preflight for `target` from `origin`, asking for `method` and, where given, the headers `asked`.
-preflight(origin: string, method: string, asked: Option[string] = None, target: string = "/") -> ServerRequest
+preflight(
+    origin: string,
+    method: string,
+    asked: Option[string] = None,
+    target: string = "/",
+) -> ServerRequest
   val base = Vector(("Origin", origin), ("Access-Control-Request-Method", method))
   val hs = asked match
     Some(a) -> base :+ ("Access-Control-Request-Headers", a)
