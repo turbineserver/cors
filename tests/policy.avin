@@ -14,18 +14,14 @@ import avin.net.http.ServerRequest
 import avin.time.{Duration, seconds}
 import dev.turbineserver.cors.{cors, Cors}
 
-@test(
-  "`*` gives every origin the same answer, with no `Vary`, and passes a request with no `Origin`"
-)
+@test("`*` gives every origin the same answer, with no `Vary`, and passes a request with no `Origin`")
 wildcardPolicy()
   val any = cors(Cors())(counting(Counter()))
   assertEq(show(any(getFrom(Some("https://a.example")))), "200 Access-Control-Allow-Origin=*")
   assertEq(show(any(getFrom(Some("null")))), "200 Access-Control-Allow-Origin=*")
   assertEq(show(any(getFrom(None))), "200 ")
 
-@test(
-  "a list of origins echoes those it holds, compared exactly, and still handles the others unmarked"
-)
+@test("a list of origins echoes those it holds, compared exactly, and still handles the others unmarked")
 listedOrigins()
   val counter = Counter()
   val listed = cors(Cors(origins = ["https://a.example", "https://b.example"]))(counting(counter))
@@ -112,15 +108,13 @@ exposedHeaders()
 
 // The preflight policy the next tests share: two named headers, credentials and a max age.
 strict(counter: Counter) -> @sendable (ServerRequest) -> Response =
-  cors(
-    Cors(
-      origins = ["https://a.example"],
-      methods = ["GET", "PUT", "DELETE"],
-      headers = ["Content-Type", "X-Token"],
-      credentials = true,
-      maxAge = Some(seconds(600)),
-    )
-  )(counting(counter))
+  cors(Cors(
+    origins = ["https://a.example"],
+    methods = ["GET", "PUT", "DELETE"],
+    headers = ["Content-Type", "X-Token"],
+    credentials = true,
+    maxAge = Some(seconds(600)),
+  ))(counting(counter))
 
 // What that policy answers a preflight it grants.
 val granted: string = [
@@ -146,9 +140,7 @@ preflightGranted()
   assertEq(show(policy(preflight("https://a.example", "PUT", Some(" , ")))), granted)
   assertEq(counter.seen.load(), 0)
 
-@test(
-  "a preflight asking for a method or header not allowed, or from an origin not allowed, is granted nothing"
-)
+@test("a preflight asking for a method or header not allowed, or from an origin not allowed, is granted nothing")
 preflightRefused()
   val counter = Counter()
   val policy = strict(counter)
@@ -162,9 +154,7 @@ preflightRefused()
   assertEq(show(policy(preflight("https://b.example", "PUT"))), "204 Vary=Origin")
   assertEq(counter.seen.load(), 0)
 
-@test(
-  "an `OPTIONS` with no request method, one with no `Origin`, and a `GET` asking a method are no preflights"
-)
+@test("an `OPTIONS` with no request method, one with no `Origin`, and a `GET` asking a method are no preflights")
 notPreflights()
   val counter = Counter()
   val policy = strict(counter)
@@ -199,9 +189,7 @@ headerNamesAnyCase()
   )
   assertEq(show(policy(lower)), granted)
 
-@test(
-  "with no named headers whatever is asked for is allowed, and a max age is given in whole seconds"
-)
+@test("with no named headers whatever is asked for is allowed, and a max age is given in whole seconds")
 openHeaders()
   val ok = counting(Counter())
   val open = cors(Cors(origins = ["*"], methods = ["POST"]))(ok)
@@ -215,27 +203,24 @@ openHeaders()
   )
   assertEq(show(open(preflight("https://a.example", "GET"))), "204 ")
   assertEq(
-    show(
-      cors(
-        Cors(methods = ["GET"], maxAge = Some(Duration(0)))
-      )(ok)(preflight("https://a.example", "GET"))
-    ),
+    show(cors(Cors(
+      methods = ["GET"],
+      maxAge = Some(Duration(0)),
+    ))(ok)(preflight("https://a.example", "GET"))),
     "204 Access-Control-Allow-Origin=*; Access-Control-Allow-Methods=GET; Access-Control-Max-Age=0",
   )
   assertEq(
-    show(
-      cors(
-        Cors(methods = ["GET"], maxAge = Some(Duration(1999999)))
-      )(ok)(preflight("https://a.example", "GET"))
-    ),
+    show(cors(Cors(
+      methods = ["GET"],
+      maxAge = Some(Duration(1999999)),
+    ))(ok)(preflight("https://a.example", "GET"))),
     "204 Access-Control-Allow-Origin=*; Access-Control-Allow-Methods=GET; Access-Control-Max-Age=1",
   )
 
 // A handler setting each of `v` as a `Vary`, under a policy of one named origin.
 varying(v: Vector[string]) -> @sendable (ServerRequest) -> Response =
-  cors(Cors(origins = ["https://a.example"]))(
-    _ -> v.foldLeft(Response.text(200, "ok"), (r: Response, x: string) -> r.withHeader("Vary", x))
-  )
+  cors(Cors(origins = ["https://a.example"]))(_ ->
+    v.foldLeft(Response.text(200, "ok"), (r: Response, x: string) -> r.withHeader("Vary", x)))
 
 @test("`Vary: Origin` is merged into the handler's, once, and a `*` is left alone")
 varyMerged()

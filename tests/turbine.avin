@@ -16,11 +16,8 @@ named(name: string, counter: Counter) -> Handler = _ ->
   Response.text(200, name)
 
 // The policy the tables share.
-val apiPolicy = Cors(
-  origins = ["https://a.example"],
-  methods = ["GET", "PUT"],
-  headers = ["Content-Type"],
-)
+val apiPolicy =
+  Cors(origins = ["https://a.example"], methods = ["GET", "PUT"], headers = ["Content-Type"])
 
 // An app whose `/api` subtree is covered by `apiPolicy`, declared by blocks.
 blockApp(counter: Counter) -> Router = router
@@ -57,9 +54,11 @@ coveredAnswers(app: (Counter) -> Router)
     "204 Vary=Origin; Access-Control-Allow-Origin=https://a.example; Access-Control-Allow-Methods=GET, PUT; Access-Control-Allow-Headers=Content-Type",
   )
   assertEq(
-    show(
-      table.handle(preflight(a, "GET", target = "/api/items"))
-    ).startsWith("204 Vary=Origin; Access-Control-Allow-Origin="),
+    show(table.handle(preflight(
+      a,
+      "GET",
+      target = "/api/items",
+    ))).startsWith("204 Vary=Origin; Access-Control-Allow-Origin="),
     true,
   )
   assertEq(
@@ -101,45 +100,32 @@ outsideAnswers(app: (Counter) -> Router)
   assertEq(show(table.handle(preflight(a, "GET", target = "/health"))), "405 ")
   assertEq(show(table.handle(preflight(a, "GET", target = "/nothing"))), "404 ")
 
-@test(
-  "a preflight for a path with no `OPTIONS` route is answered by the middleware, in the block form"
-)
+@test("a preflight for a path with no `OPTIONS` route is answered by the middleware, in the block form")
 blockCovered()
   coveredAnswers(blockApp)
 
-@test(
-  "a preflight for a path with no `OPTIONS` route is answered by the middleware, in the builder form"
-)
+@test("a preflight for a path with no `OPTIONS` route is answered by the middleware, in the builder form")
 builtCovered()
   coveredAnswers(builtApp)
 
-@test(
-  "routes and unmatched paths outside the covered subtree carry no CORS header, in the block form"
-)
+@test("routes and unmatched paths outside the covered subtree carry no CORS header, in the block form")
 blockOutside()
   outsideAnswers(blockApp)
 
-@test(
-  "routes and unmatched paths outside the covered subtree carry no CORS header, in the builder form"
-)
+@test("routes and unmatched paths outside the covered subtree carry no CORS header, in the builder form")
 builtOutside()
   outsideAnswers(builtApp)
 
-@test(
-  "the block form and the builder form list the same routes, each covered by one middleware under `/api`"
-)
+@test("the block form and the builder form list the same routes, each covered by one middleware under `/api`")
 sameEndpoints()
   val block = compiled(blockApp(Counter()))
   val built = compiled(builtApp(Counter()))
-  val listing = (t: RouteTable) -> t.endpoints.map(
-    e -> s"${e.method} ${e.pattern} ${e.middleware.size}"
-  )
+  val listing = (t: RouteTable) -> t.endpoints.map(e ->
+    s"${e.method} ${e.pattern} ${e.middleware.size}")
   assertEq(listing(block), ["GET /health 0", "GET /api/items 1", "PUT /api/items/:id 1"])
   assertEq(listing(built), listing(block))
 
-@test(
-  "a router mounted at `/` covers its routes and their `405`, but a `404` runs only the parent's middleware"
-)
+@test("a router mounted at `/` covers its routes and their `405`, but a `404` runs only the parent's middleware")
 mountedAtRoot()
   val counter = Counter()
   val inner = router
@@ -150,9 +136,11 @@ mountedAtRoot()
     mount("/", inner)
   val table = compiled(uncovered)
   assertEq(
-    show(
-      table.handle(preflight(a, "PUT", target = "/items/7"))
-    ).startsWith("204 Vary=Origin; Access-Control-Allow-Origin="),
+    show(table.handle(preflight(
+      a,
+      "PUT",
+      target = "/items/7",
+    ))).startsWith("204 Vary=Origin; Access-Control-Allow-Origin="),
     true,
   )
   assertEq(
@@ -169,9 +157,7 @@ mountedAtRoot()
     "404 Vary=Origin; Access-Control-Allow-Origin=https://a.example",
   )
 
-@test(
-  "through a server: a preflight answered by the middleware and a `404` in the subtree carrying the headers"
-)
+@test("through a server: a preflight answered by the middleware and a `404` in the subtree carrying the headers")
 throughServer()
   val table = compiled(blockApp(Counter()))
   val server = http.serve("127.0.0.1", 0, table.handle).ok.get

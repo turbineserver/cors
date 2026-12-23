@@ -63,12 +63,10 @@ private answer(
     request.onFailed((failure, response) -> varied(policy, response))
     varied(policy, next(request))
   Some(origin) ->
-    if isPreflight(request) then preflight(policy, request, origin) else actual(
-      policy,
-      next,
-      request,
-      origin,
-    )
+    if isPreflight(request)
+      preflight(policy, request, origin)
+    else
+      actual(policy, next, request, origin)
 
 // Whether `policy` is `*`, an answer the same whatever the origin.
 private wildcard(policy: Cors) -> bool = not policy.credentials and policy.origins.contains("*")
@@ -91,15 +89,11 @@ private actual(policy: Cors, next: Handler, request: ServerRequest, origin: stri
 // origin, or only the `Vary` where the origin is not allowed.
 private marked(policy: Cors, origin: string, response: Response) -> Response
   if not policy.allows(origin) then return varied(policy, response)
-  var r = varied(policy, response).withHeader(
-    "Access-Control-Allow-Origin",
-    allowed(policy, origin),
-  )
+  var r =
+    varied(policy, response).withHeader("Access-Control-Allow-Origin", allowed(policy, origin))
   if policy.credentials then r = r.withHeader("Access-Control-Allow-Credentials", "true")
-  if not policy.exposed.isEmpty then r = r.withHeader(
-    "Access-Control-Expose-Headers",
-    policy.exposed.mkString(", "),
-  )
+  if not policy.exposed.isEmpty
+    r = r.withHeader("Access-Control-Expose-Headers", policy.exposed.mkString(", "))
   r
 
 private preflight(policy: Cors, request: ServerRequest, origin: string) -> Response
@@ -114,10 +108,8 @@ private preflight(policy: Cors, request: ServerRequest, origin: string) -> Respo
   if policy.credentials then r = r.withHeader("Access-Control-Allow-Credentials", "true")
   r = r.withHeader("Access-Control-Allow-Methods", policy.methods.mkString(", "))
   val allowedHeaders = if named.isEmpty then asked else named
-  if not allowedHeaders.isEmpty then r = r.withHeader(
-    "Access-Control-Allow-Headers",
-    allowedHeaders.mkString(", "),
-  )
+  if not allowedHeaders.isEmpty
+    r = r.withHeader("Access-Control-Allow-Headers", allowedHeaders.mkString(", "))
   policy.maxAge match
     Some(d) -> r = r.withHeader("Access-Control-Max-Age", (d.micros / 1000000).toString)
     None -> ()
@@ -125,9 +117,7 @@ private preflight(policy: Cors, request: ServerRequest, origin: string) -> Respo
 
 // The header names an `Access-Control-Request-Headers` asks for, trimmed, none of them empty.
 private requestedHeaders(request: ServerRequest) -> Vector[string] =
-  request.header(
-    "Access-Control-Request-Headers"
-  ).getOrElse("").split(",").map(h -> h.trim).filter(h -> not h.isEmpty)
+  request.header("Access-Control-Request-Headers").getOrElse("").split(",").map(h -> h.trim).filter(h -> not h.isEmpty)
 
 // `response` with the header `name` in its `Vary`: added to the value the handler set, or made the
 // value where it set none. A `Vary` already naming it, or `*`, is left as it is.

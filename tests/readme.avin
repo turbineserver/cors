@@ -13,24 +13,17 @@ readmeItems(r: ServerRequest) -> Response = Response.text(200, "the items")
 
 readmeSaveItem(r: ServerRequest) -> Response = Response.text(200, s"saved ${r.param("id")}")
 
-val readmePolicy = Cors(
-  origins = ["https://app.example"],
-  methods = ["GET", "PUT"],
-  maxAge = Some(seconds(600)),
-)
+val readmePolicy =
+  Cors(origins = ["https://app.example"], methods = ["GET", "PUT"], maxAge = Some(seconds(600)))
 
 val readmeApp = router
   get("/health", _ -> Response.text(200, "ok"))
   scope("/api")
-    use(
-      cors(
-        Cors(
-          origins = ["https://app.example"],
-          methods = ["GET", "PUT"],
-          maxAge = Some(seconds(600)),
-        )
-      )
-    )
+    use(cors(Cors(
+      origins = ["https://app.example"],
+      methods = ["GET", "PUT"],
+      maxAge = Some(seconds(600)),
+    )))
     get("/items", readmeItems)
     put("/items/:id", readmeSaveItem)
 
@@ -45,13 +38,11 @@ val readmeOrigin = [("Origin", "https://app.example")]
 
 // The README's claims about the example, against `table`.
 readmeAnswers(table: RouteTable)
-  val asked = table.handle(
-    ServerRequest(
-      "OPTIONS",
-      "/api/items/7",
-      readmeOrigin :+ ("Access-Control-Request-Method", "PUT"),
-    )
-  )
+  val asked = table.handle(ServerRequest(
+    "OPTIONS",
+    "/api/items/7",
+    readmeOrigin :+ ("Access-Control-Request-Method", "PUT"),
+  ))
   assertEq(
     show(asked),
     "204 Vary=Origin; Access-Control-Allow-Origin=https://app.example; Access-Control-Allow-Methods=GET, PUT; Access-Control-Max-Age=600",
@@ -84,13 +75,11 @@ readmeServe()
   val server = http.serve("127.0.0.1", 0, table.handle).ok.get
   defer server.shutdown()
   val base = s"http://127.0.0.1:${server.port()}"
-  val asked = http.send(
-    Request(
-      "OPTIONS",
-      base + "/api/items/7",
-      readmeOrigin :+ ("Access-Control-Request-Method", "PUT"),
-    )
-  ).ok.get
+  val asked = http.send(Request(
+    "OPTIONS",
+    base + "/api/items/7",
+    readmeOrigin :+ ("Access-Control-Request-Method", "PUT"),
+  )).ok.get
   assertEq(s"${asked.status} ${asked.header("Access-Control-Allow-Methods")}", "204 Some(GET, PUT)")
   val saved = http.send(Request("PUT", base + "/api/items/7", readmeOrigin)).ok.get
   assertEq(
@@ -111,16 +100,13 @@ readmeForms()
 readmePolicyRules()
   assert(readmePolicy.allows("https://app.example"))
   assert(not readmePolicy.allows("https://other.example"))
-  assert(
-    Cors(
-      origins = [],
-      allowOrigin = o -> o.endsWith(".app.example"),
-    ).allows("https://eu.app.example")
-  )
+  assert(Cors(
+    origins = [],
+    allowOrigin = o -> o.endsWith(".app.example"),
+  ).allows("https://eu.app.example"))
   val table = readmeApp.compile().ok.get
-  val other = table.handle(
-    ServerRequest("GET", "/api/items", [("Origin", "https://other.example")])
-  )
+  val other =
+    table.handle(ServerRequest("GET", "/api/items", [("Origin", "https://other.example")]))
   assertEq(s"${other.text} ${show(other)}", "the items 200 Vary=Origin")
 
 @test(
