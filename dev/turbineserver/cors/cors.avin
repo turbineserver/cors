@@ -117,7 +117,12 @@ private preflight(policy: Cors, request: ServerRequest, origin: string) -> Respo
 
 // The header names an `Access-Control-Request-Headers` asks for, trimmed, none of them empty.
 private requestedHeaders(request: ServerRequest) -> Vector[string] =
-  request.header("Access-Control-Request-Headers").getOrElse("").split(",").map(h -> h.trim).filter(h -> not h.isEmpty)
+  request
+    .header("Access-Control-Request-Headers")
+    .getOrElse("")
+    .split(",")
+    .map(h -> h.trim)
+    .filter(h -> not h.isEmpty)
 
 // `response` with the header `name` in its `Vary`: added to the value the handler set, or made the
 // value where it set none. A `Vary` already naming it, or `*`, is left as it is.

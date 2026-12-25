@@ -54,11 +54,8 @@ coveredAnswers(app: (Counter) -> Router)
     "204 Vary=Origin; Access-Control-Allow-Origin=https://a.example; Access-Control-Allow-Methods=GET, PUT; Access-Control-Allow-Headers=Content-Type",
   )
   assertEq(
-    show(table.handle(preflight(
-      a,
-      "GET",
-      target = "/api/items",
-    ))).startsWith("204 Vary=Origin; Access-Control-Allow-Origin="),
+    show(table.handle(preflight(a, "GET", target = "/api/items")))
+      .startsWith("204 Vary=Origin; Access-Control-Allow-Origin="),
     true,
   )
   assertEq(
@@ -100,7 +97,9 @@ outsideAnswers(app: (Counter) -> Router)
   assertEq(show(table.handle(preflight(a, "GET", target = "/health"))), "405 ")
   assertEq(show(table.handle(preflight(a, "GET", target = "/nothing"))), "404 ")
 
-@test("a preflight for a path with no `OPTIONS` route is answered by the middleware, in the block form")
+@test(
+  "a preflight for a path with no `OPTIONS` route is answered by the middleware, in the block form"
+)
 blockCovered()
   coveredAnswers(blockApp)
 
@@ -108,11 +107,15 @@ blockCovered()
 builtCovered()
   coveredAnswers(builtApp)
 
-@test("routes and unmatched paths outside the covered subtree carry no CORS header, in the block form")
+@test(
+  "routes and unmatched paths outside the covered subtree carry no CORS header, in the block form"
+)
 blockOutside()
   outsideAnswers(blockApp)
 
-@test("routes and unmatched paths outside the covered subtree carry no CORS header, in the builder form")
+@test(
+  "routes and unmatched paths outside the covered subtree carry no CORS header, in the builder form"
+)
 builtOutside()
   outsideAnswers(builtApp)
 
@@ -136,11 +139,8 @@ mountedAtRoot()
     mount("/", inner)
   val table = compiled(uncovered)
   assertEq(
-    show(table.handle(preflight(
-      a,
-      "PUT",
-      target = "/items/7",
-    ))).startsWith("204 Vary=Origin; Access-Control-Allow-Origin="),
+    show(table.handle(preflight(a, "PUT", target = "/items/7")))
+      .startsWith("204 Vary=Origin; Access-Control-Allow-Origin="),
     true,
   )
   assertEq(

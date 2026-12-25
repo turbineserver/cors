@@ -100,10 +100,10 @@ readmeForms()
 readmePolicyRules()
   assert(readmePolicy.allows("https://app.example"))
   assert(not readmePolicy.allows("https://other.example"))
-  assert(Cors(
-    origins = [],
-    allowOrigin = o -> o.endsWith(".app.example"),
-  ).allows("https://eu.app.example"))
+  assert(
+    Cors(origins = [], allowOrigin = o -> o.endsWith(".app.example"))
+      .allows("https://eu.app.example")
+  )
   val table = readmeApp.compile().ok.get
   val other =
     table.handle(ServerRequest("GET", "/api/items", [("Origin", "https://other.example")]))

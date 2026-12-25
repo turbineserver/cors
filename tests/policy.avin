@@ -14,14 +14,18 @@ import avin.net.http.ServerRequest
 import avin.time.{Duration, seconds}
 import dev.turbineserver.cors.{cors, Cors}
 
-@test("`*` gives every origin the same answer, with no `Vary`, and passes a request with no `Origin`")
+@test(
+  "`*` gives every origin the same answer, with no `Vary`, and passes a request with no `Origin`"
+)
 wildcardPolicy()
   val any = cors(Cors())(counting(Counter()))
   assertEq(show(any(getFrom(Some("https://a.example")))), "200 Access-Control-Allow-Origin=*")
   assertEq(show(any(getFrom(Some("null")))), "200 Access-Control-Allow-Origin=*")
   assertEq(show(any(getFrom(None))), "200 ")
 
-@test("a list of origins echoes those it holds, compared exactly, and still handles the others unmarked")
+@test(
+  "a list of origins echoes those it holds, compared exactly, and still handles the others unmarked"
+)
 listedOrigins()
   val counter = Counter()
   val listed = cors(Cors(origins = ["https://a.example", "https://b.example"]))(counting(counter))
@@ -189,7 +193,9 @@ headerNamesAnyCase()
   )
   assertEq(show(policy(lower)), granted)
 
-@test("with no named headers whatever is asked for is allowed, and a max age is given in whole seconds")
+@test(
+  "with no named headers whatever is asked for is allowed, and a max age is given in whole seconds"
+)
 openHeaders()
   val ok = counting(Counter())
   val open = cors(Cors(origins = ["*"], methods = ["POST"]))(ok)

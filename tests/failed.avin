@@ -19,10 +19,11 @@ trapApp(policy: Cors) -> Router = router()
   .get("/open/boom", boom)
   .mount(
     "/api",
-    router().use(cors(policy)).get("/boom", boom).get(
-      "/fine",
-      _ -> Response.text(200, "fine"),
-    ).mount("/v1", router().get("/boom", boom)),
+    router()
+      .use(cors(policy))
+      .get("/boom", boom)
+      .get("/fine", _ -> Response.text(200, "fine"))
+      .mount("/v1", router().get("/boom", boom)),
   )
 
 // The response of a served `GET` for `target` from `origin` where one is given, the table of `policy`.
